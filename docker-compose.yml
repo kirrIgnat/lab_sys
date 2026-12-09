@@ -1,0 +1,100 @@
+name: ${COMPOSE_PROJECT_NAME:-storage}
+
+x-node: &node
+  build:
+    context: .
+    dockerfile: Dockerfile.storage-node
+  restart: unless-stopped
+  stop_grace_period: 25s
+  networks: [backend]
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 5s
+
+services:
+  postgres:
+    container_name: "${CONTAINER_PREFIX:-FS}-postgres-1"
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: storage
+      POSTGRES_USER: storage
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your env file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./002_states.up.sql:/docker-entrypoint-initdb.d/002_states.sql:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storage -d storage"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  storage-1:
+    container_name: "${CONTAINER_PREFIX:-FS}-storage-1-1"
+    <<: *node
+    environment:
+      NODE_ID: storage-1
+      HTTP_ADDR: :8081
+      DATA_DIR: /data/files
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
+    volumes: ["storage1-data:/data/files"]
+  storage-2:
+    container_name: "${CONTAINER_PREFIX:-FS}-storage-2-1"
+    <<: *node
+    environment:
+      NODE_ID: storage-2
+      HTTP_ADDR: :8081
+      DATA_DIR: /data/files
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
+    volumes: ["storage2-data:/data/files"]
+  storage-3:
+    container_name: "${CONTAINER_PREFIX:-FS}-storage-3-1"
+    <<: *node
+    environment:
+      NODE_ID: storage-3
+      HTTP_ADDR: :8081
+      DATA_DIR: /data/files
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
+    volumes: ["storage3-data:/data/files"]
+
+  file-service:
+    container_name: "${CONTAINER_PREFIX:-FS}-file-service-1"
+    build:
+      context: .
+      dockerfile: Dockerfile.file-service
+    environment:
+      HTTP_ADDR: :8080
+      DATABASE_URL: "host=postgres port=5432 user=storage password='${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your env file}' dbname=storage sslmode=disable connect_timeout=5"
+      STORAGE_NODES: storage-1=http://storage-1:8081,storage-2=http://storage-2:8081,storage-3=http://storage-3:8081
+      STORAGE_TIMEOUT: ${STORAGE_TIMEOUT:-120s}
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
+    ports: ["127.0.0.1:${FILE_SERVICE_PORT:-18087}:8080"]
+    networks: [backend, frontend]
+    depends_on:
+      postgres: {condition: service_healthy}
+      storage-1: {condition: service_healthy}
+      storage-2: {condition: service_healthy}
+      storage-3: {condition: service_healthy}
+    restart: unless-stopped
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    internal: true
+volumes:
+  postgres-data:
+  storage1-data:
+  storage2-data:
+  storage3-data:
