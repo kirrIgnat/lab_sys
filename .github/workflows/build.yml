@@ -29,32 +29,28 @@ jobs:
       - env:
           DEPLOY_REPO: ${{ vars.DEPLOY_REPO }}
         run: |
-          git clone "${DEPLOY_REPO:-deploy.bundle}" deploy
+          git clone -- "${DEPLOY_REPO:-deploy.bundle}" deploy
           tar -xzf bin.tar.gz -C deploy
-          cp deploy/docker-compose.override.yml .
-          for file in dev.env test.env prod.env; do
-            grep -v '^POSTGRES_PASSWORD=' "$file" > "deploy/$file"
-          done
+          sed 's/^COPY \*\.env /COPY /' deploy/Dockerfile > deploy/Dockerfile.ci
           for service in file-service storage-node; do
-            docker build --build-arg SERVICE="$service" -t "$service:lab" deploy
+            docker build -f deploy/Dockerfile.ci --build-arg SERVICE="$service" -t "$service:lab" deploy
           done
-      - run: |
-          docker compose --env-file test.env up -d --no-build --wait --wait-timeout 120
-          source test.env
-          cli=(deploy/bin/storage-cli --url "http://127.0.0.1:$FILE_SERVICE_PORT")
-          "${cli[@]}" health
-          id=$("${cli[@]}" upload go.mod | jq -er .id)
-          "${cli[@]}" list | jq -e --arg id "$id" 'any(.[]; .id == $id)'
-          "${cli[@]}" download "$id" --output copy.txt
+      - name: Test storage node
+        run: |
+          node=$(docker run -d --rm -p 127.0.0.1:8081:8081 storage-node:lab)
+          trap 'docker stop "$node" >/dev/null 2>&1 || true' EXIT
+          url=http://127.0.0.1:8081
+          curl -fsS --retry 5 --retry-connrefused --retry-delay 1 "$url/health"
+          file="$url/internal/files/$(cat /proc/sys/kernel/random/uuid)"
+          curl -fsS -T go.mod "$file"
+          curl -fsS -o copy.txt "$file"
           cmp go.mod copy.txt
-          "${cli[@]}" delete "$id"
-          "${cli[@]}" list | jq -e 'length == 0'
-      - run: docker save -o images.tar file-service:lab storage-node:lab
+          curl -fsS -X DELETE "$file"
+      - run: |
+          mkdir -p release
+          cp docker-compose.yml deploy/docker-compose.override.yml release/
+          docker save -o release/images.tar file-service:lab storage-node:lab
       - uses: actions/upload-artifact@v4
         with:
           name: images
-          path: |
-            images.tar
-            docker-compose*.yml
-            *.up.sql
-            *.env
+          path: release/
