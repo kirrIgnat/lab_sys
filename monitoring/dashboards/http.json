@@ -1,0 +1,73 @@
+{
+  "uid": "storage-http",
+  "title": "Коды HTTP",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "links": [{"type": "link", "title": "Обзор хранилища", "url": "/d/storage-overview/storage", "keepTime": true}],
+  "templating": {"list": [{"type": "custom", "name": "service", "label": "Сервис", "query": "file-service,storage-1,storage-2,storage-3", "options": [{"text": "file-service", "value": "file-service", "selected": true}, {"text": "storage-1", "value": "storage-1", "selected": false}, {"text": "storage-2", "value": "storage-2", "selected": false}, {"text": "storage-3", "value": "storage-3", "selected": false}], "current": {"text": "file-service", "value": "file-service", "selected": true}}]},
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "2xx",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum(storage_responses_total{service=\"$service\",code=~\"2..\"}) or vector(0)", "legendFormat": "", "range": false, "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "green"}, "decimals": 0}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": false, "fields": ""}, "textMode": "value", "graphMode": "none", "colorMode": "value", "justifyMode": "center"}
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "3xx",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum(storage_responses_total{service=\"$service\",code=~\"3..\"}) or vector(0)", "legendFormat": "", "range": false, "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "blue"}, "decimals": 0}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": false, "fields": ""}, "textMode": "value", "graphMode": "none", "colorMode": "value", "justifyMode": "center"}
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "4xx",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum(storage_responses_total{service=\"$service\",code=~\"4..\"}) or vector(0)", "legendFormat": "", "range": false, "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "orange"}, "decimals": 0}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": false, "fields": ""}, "textMode": "value", "graphMode": "none", "colorMode": "value", "justifyMode": "center"}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "5xx",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum(storage_responses_total{service=\"$service\",code=~\"5..\"}) or vector(0)", "legendFormat": "", "range": false, "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "red"}, "decimals": 0}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": false, "fields": ""}, "textMode": "value", "graphMode": "none", "colorMode": "value", "justifyMode": "center"}
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Ответы в секунду · $service",
+      "gridPos": {"x": 0, "y": 4, "w": 14, "h": 10},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum by (code) (rate(storage_responses_total{service=\"$service\"}[1m]))", "legendFormat": "HTTP {{code}}", "range": true, "instant": false}],
+      "fieldConfig": {"defaults": {"unit": "reqps", "color": {"mode": "palette-classic"}, "min": 0, "custom": {"lineWidth": 2, "fillOpacity": 10, "spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 6,
+      "type": "bargauge",
+      "title": "Ответы с момента запуска · $service",
+      "gridPos": {"x": 14, "y": 4, "w": 10, "h": 10},
+      "datasource": {"type": "prometheus", "uid": "storage-prom"},
+      "targets": [{"refId": "A", "expr": "sum by (code) (storage_responses_total{service=\"$service\"})", "legendFormat": "HTTP {{code}}", "range": false, "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "palette-classic"}, "decimals": 0, "min": 0}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": false, "fields": ""}, "orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true}
+    }
+  ]
+}
