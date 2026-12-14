@@ -1,0 +1,155 @@
+openapi: 3.0.3
+info:
+  title: Storage Node internal API
+  version: 2.0.0
+servers: &id001
+- url: http://storage-1:8081
+- url: http://storage-2:8081
+- url: http://storage-3:8081
+paths:
+  /health:
+    get:
+      summary: Liveness ноды; не проверяет свободное место
+      responses:
+        '200':
+          description: Нода работает
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                - node
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
+                  node:
+                    type: string
+  /internal/files/{id}:
+    servers: *id001
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: UUID в нижнем регистре
+    put:
+      summary: Сохранить байты на ноде; UUID нельзя повторно использовать после удаления
+      responses:
+        '201':
+          description: Сохранен
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - node
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  node:
+                    type: string
+        '400': &id002
+          description: Ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id002
+        '413': *id002
+        '500': *id002
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+    get:
+      summary: Прочитать байты ноды
+      responses:
+        '200':
+          description: Байты
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Часть файла при Range-запросе
+        '304':
+          description: Не изменен
+        '400': *id002
+        '404': *id002
+        '416': *id002
+        '500': *id002
+    delete:
+      summary: Удалить на ноде; идемпотентно, сохраняет tombstone
+      responses:
+        '200':
+          description: Удален или уже отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '400': *id002
+        '500': *id002
+components:
+  schemas:
+    File:
+      type: object
+      required:
+      - id
+      - name
+      - size
+      - content_type
+      - storage_node
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        content_type:
+          type: string
+        storage_node:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+    Health:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+    Deleted:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - deleted

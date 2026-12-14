@@ -1,0 +1,60 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: golang:1.24-bookworm
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: go test ./...
+      - run: |
+          go build -o bin/ ./cmd/...
+          tar -czf bin.tar.gz bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: bin.tar.gz
+
+  images:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+      - env:
+          DEPLOY_REPO: ${{ vars.DEPLOY_REPO }}
+        run: |
+          git clone "${DEPLOY_REPO:-deploy.bundle}" deploy
+          tar -xzf bin.tar.gz -C deploy
+          cp deploy/docker-compose.override.yml .
+          for file in dev.env test.env prod.env; do
+            grep -v '^POSTGRES_PASSWORD=' "$file" > "deploy/$file"
+          done
+          for service in file-service storage-node; do
+            docker build --build-arg SERVICE="$service" -t "$service:lab" deploy
+          done
+      - run: |
+          docker compose --env-file test.env up -d --no-build --wait --wait-timeout 120
+          source test.env
+          cli=(deploy/bin/storage-cli --url "http://127.0.0.1:$FILE_SERVICE_PORT")
+          "${cli[@]}" health
+          id=$("${cli[@]}" upload go.mod | jq -er .id)
+          "${cli[@]}" list | jq -e --arg id "$id" 'any(.[]; .id == $id)'
+          "${cli[@]}" download "$id" --output copy.txt
+          cmp go.mod copy.txt
+          "${cli[@]}" delete "$id"
+          "${cli[@]}" list | jq -e 'length == 0'
+      - run: docker save -o images.tar file-service:lab storage-node:lab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: |
+            images.tar
+            docker-compose*.yml
+            *.up.sql
+            *.env

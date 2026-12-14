@@ -1,0 +1,234 @@
+openapi: 3.0.3
+info:
+  title: Storage
+  version: 2.0.0
+  description: Внешний API File Service и внутренний API Storage Nodes. Внутренние
+    адреса доступны только в Docker backend-сети. Лимит файла задается MAX_FILE_BYTES.
+    Авторизация не реализована.
+servers:
+- url: http://127.0.0.1:18087
+  description: dev
+- url: http://127.0.0.1:18088
+  description: test
+- url: http://127.0.0.1:18089
+  description: prod-профиль
+paths:
+  /health:
+    get:
+      summary: 'Готовность File Service: доступность PostgreSQL'
+      responses:
+        '200':
+          description: Доступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503': &id001
+          description: Ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/files:
+    post:
+      summary: Загрузить один файл
+      responses:
+        '201':
+          description: Файл сохранен
+          content:
+            application/json:
+              schema: &id002
+                $ref: '#/components/schemas/File'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL скачивания созданного файла
+        '400': *id001
+        '413': *id001
+        '500': *id001
+        '503': *id001
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+    get:
+      summary: Список файлов в состоянии ready
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema:
+                type: array
+                items: *id002
+        '500': *id001
+  /api/v1/files/{id}:
+    parameters:
+    - &id003
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: UUID в нижнем регистре
+    get:
+      summary: Скачать файл
+      responses:
+        '200':
+          description: Байты; Content-Type соответствует сохраненным metadata. При
+            позднем сбое соединение прерывается.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400': *id001
+        '404': *id001
+        '500': *id001
+        '502': *id001
+        '503': *id001
+    delete:
+      summary: Удалить файл; незавершенное deleting повторяется фоновым обработчиком
+      responses:
+        '200':
+          description: Удален
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '400': *id001
+        '404': *id001
+        '500': *id001
+        '503': *id001
+  /internal/files/{id}:
+    servers:
+    - url: http://storage-1:8081
+    - url: http://storage-2:8081
+    - url: http://storage-3:8081
+    parameters:
+    - *id003
+    put:
+      summary: Сохранить байты на ноде; UUID нельзя повторно использовать после удаления
+      responses:
+        '201':
+          description: Сохранен
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - node
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  node:
+                    type: string
+        '400': *id001
+        '409': *id001
+        '413': *id001
+        '500': *id001
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+    get:
+      summary: Прочитать байты ноды
+      responses:
+        '200':
+          description: Байты
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Часть файла при Range-запросе
+        '304':
+          description: Не изменен
+        '400': *id001
+        '404': *id001
+        '416': *id001
+        '500': *id001
+    delete:
+      summary: Удалить на ноде; идемпотентно, сохраняет tombstone
+      responses:
+        '200':
+          description: Удален или уже отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '400': *id001
+        '500': *id001
+components:
+  schemas:
+    File:
+      type: object
+      required:
+      - id
+      - name
+      - size
+      - content_type
+      - storage_node
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        content_type:
+          type: string
+        storage_node:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+    Health:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+    Deleted:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - deleted
